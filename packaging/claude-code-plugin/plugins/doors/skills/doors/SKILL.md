@@ -3,7 +3,7 @@ name: doors
 description: Always use this skill whenever creating, editing, reviewing, debugging, or extending any Doors project, even for small changes. Do not attempt Doors-specific APIs from memory. Always read the bundled Doors-specific GoX reference first. Covers Doors app structure, routing, reactive state, events/hooks, doors, components, navigation, resources, JavaScript, styles, auth, sessions, background data, configuration, GoX, and framework-specific conventions.
 license: Apache-2.0
 metadata:
-  version: "0.7.0"
+  version: "0.7.1"
   language: go
 ---
 
@@ -76,6 +76,7 @@ After `references/00-gox.md`, read remaining references by task, not all at once
 | Work with `Source`, `Beam`, `Bind`, `Effect`, `Sub`, derived state, or consistency | `references/06-state.md` |
 | Update part of a page explicitly without full re-render | `references/07-door.md`, `references/06-state.md` |
 | Keep small per-tab UI state across reloads without putting it in the URL (`TabState`) | `references/06-state.md` |
+| Format dates, times or numbers in the viewer's language and time zone (`BrowserLocale`) | `references/06-state.md` |
 | Show a placeholder while slow content renders (skeleton, loader in a `Bind` or route, `doors.IsDocument` for the page response) — deferred ops | `references/07-door.md` |
 | `Bind`/`Effect` not enough — appending content, making finished content static, dropping rendered content from memory (`Once`), collections of dynamic regions, or other patterns needing low-level Door control | `references/07-door.md` |
 | A Door update or page render fails (`door rendering error` in the log, content missing or stale) | `references/07-door.md` |
@@ -211,7 +212,7 @@ Keep these rules in the top-level skill because they affect nearly every Doors c
 - `references/03-context.md` - Doors runtime context, `doors.Ctx` user values, Session/Instance/Detached contexts, completion channel semantics (detached vs not), `HasSession`/`HasInstance`/`IsDocument`, API compatibility tables
 - `references/04-app.md` - `NewApp`, middleware, `UseFS`, `UseDir`, `UseResource`, HEAD requests, cache constants, mounting
 - `references/05-routing.md` - path models, params, query, `Route`, route groups and leaves, nesting, fallbacks, `Location`
-- `references/06-state.md` - `Source`, `Beam`, `Bind`, `Effect`, `Sub`, derivation, `TabState`, consistency, skipping
+- `references/06-state.md` - `Source`, `Beam`, `Bind`, `Effect`, `Sub`, derivation, `TabState`, `BrowserLocale`, consistency, skipping
 - `references/07-door.md` - low-level dynamic containers: `Inner`, `Outer`, `Static` (content ownership), deferred ops (`DeferredInner`/`DeferredOuter`/`DeferredStatic`, placeholder and loader), `Reload`, `Unmount`, `Once`, completion channels, render errors, lifecycle hooks (`OnReady`/`OnSettle`/`OnBatch`/`OnClean`/`HoldSettle`), growing content
 - `references/08-components.md` - reactive components, `Bind` vs `Effect`, struct patterns, constructors, state ownership, lifecycle
 - `references/09-events.md` - event attrs, request types, handler flow, forms, key `Key` filters, per-hook `RequestTimeout`, reuse, `Race`, `Batch`

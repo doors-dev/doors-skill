@@ -10,6 +10,7 @@ Reactive values in Doors: `Source[T]` (writable) and `Beam[T]` (read-only).
 - [Derived Sources (writable views)](#derived-sources-writable-views)
 - [Derived Beams (read-only views)](#derived-beams-read-only-views)
 - [Tab State](#tab-state)
+- [Browser Locale](#browser-locale)
 - [Rendering Strategies](#rendering-strategies)
 - [Reading](#reading)
 - [Updating](#updating)
@@ -187,6 +188,37 @@ elem (w Wizard) Main() {
 - Not for trust-bearing values (client-controlled); not a replacement for `InstanceStore` (dies with the instance) or the URL (shareable).
 - `ctx` must be a Doors render or handler context.
 
+## Browser Locale
+
+```go
+func BrowserLocale(ctx context.Context) Beam[Locale]
+
+type Locale struct {
+    Language language.Tag   // golang.org/x/text/language; canonical ("en-us" reads as en-US)
+    TimeZone *time.Location // never nil; time.Local until the browser reports a zone the server knows
+    Synced   bool           // false until the browser's first report in the session, then true
+}
+```
+
+The viewer's language and time zone, for formatting dates, times and numbers. Per session, shared by all its pages. A common pattern is to read it with `Effect` where it is needed: it rarely changes, and when it does, the closest dynamic parent rerenders.
+
+```gox
+elem (m Message) Time() {
+    ~>(new(doors.Door)) <time>
+        ~~
+        locale, _ := doors.BrowserLocale(ctx).Effect(ctx)
+        ~~
+        ~(m.Sent.In(locale.TimeZone).Format(time.Kitchen))
+    </time>
+}
+```
+
+- The first page of a session initially renders with the language from the request's `Accept-Language` header and `time.Local`. The browser reports its own language and time zone when the page loads, and content that reads it updates. Later pages of the session initially render with the reported values.
+- `Synced` is false until the browser's first report. If content requires the browser's exact time zone, you can render a placeholder while `Synced` is false, but clients that do not run scripts, such as search crawlers, never report and see only the placeholder.
+- A reported time zone the server does not know keeps the current `TimeZone` (`time.Local` at first).
+- `Language` is `language.Und` before the session's first page is served (for example in middleware) or when neither the request nor the browser provides a usable language.
+- `ctx` must carry a Doors session.
+
 ## Rendering Strategies
 
 Two approaches to connecting reactive state to UI. Both are built on `Door` internally.
@@ -327,6 +359,7 @@ During one render/update cycle, a Door subtree sees one coherent view of a `Sour
 - `Read(ctx)` for render-consistent values, `Get()` only outside render guarantees.
 - `NoSkip` only when every in-flight committed update must finish. Doesn't bypass equality.
 - Per-tab state that must survive reload without going into the URL → `TabState`.
+- Dates, times and numbers in the viewer's language and time zone → `BrowserLocale`.
 
 ## Related
 
