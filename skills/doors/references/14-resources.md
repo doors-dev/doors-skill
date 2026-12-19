@@ -103,7 +103,7 @@ Shorthands on `src=`/`href=` values only (not as modifiers): `[]byte` → `Resou
 
 ## Combinations
 
-Each block: chain first, attribute form second. Both serve the same URL.
+Where a block has two forms, the chain is first and the attributes second. Both serve the same URL.
 
 ### Read on Every Request
 
@@ -119,7 +119,15 @@ Default for static sources on generic tags: an asset without `.Cache()` is a hoo
 <img (doors.ResourceFS(assets, "logo.svg").ContentType("image/svg+xml").Cache())>
 <img (doors.ResourceFS(assets, "logo.svg")) type="image/svg+xml" cache>
 ```
-Always set a content type when caching: without it the type is sniffed and JS/CSS come out as `text/plain`. Nothing follows `.Cache()`: set `Name`/`ContentType` before it.
+Always set a content type when caching: without it the type is sniffed and JS/CSS come out as `text/plain`. Nothing follows `.Cache()`: set `Name`/`ContentType`/`Key` before it.
+
+### Cache Key
+
+`.Key(k)`: cached content is read and hashed on every render to find it in the cache; a key skips that. For heavy content such as photos or datasets; small files don't need it.
+```gox
+<img (doors.ResourceFS(assets, "hero.jpg").ContentType("image/jpeg").Key("hero-v1").Cache())>
+```
+The key must be unique and change when the content changes; otherwise the old content is served. No attribute form.
 
 ### Built Once, Served by Hook
 
@@ -168,25 +176,25 @@ Every chain ends as `HookResource` or `CacheableResource`:
 
 ```go
 ResourceStatic        // asset by default
-    .Name(n) .ContentType(t)              → AssetResource
+    .Name(n) .Key(k) .ContentType(t)      → AssetResource
     .Cache()                              → CacheableResource
     .Portable()                           → HookResource
     .Script()                             → ScriptResource
     .Style()                              → StyleResource
-AssetResource         // after Name/ContentType; no Script/Style
-    .Name(n) .ContentType(t)              → AssetResource
+AssetResource         // after Name/Key/ContentType; no Script/Style
+    .Name(n) .Key(k) .ContentType(t)      → AssetResource
     .Cache()                              → CacheableResource
     .Portable()                           → HookResource
 ScriptResource        // built, hosted
-    .Name(n) .Bundle() .Module() .TypeScript() .Profile(p) → ScriptResource
+    .Name(n) .Key(k) .Bundle() .Module() .TypeScript() .Profile(p) → ScriptResource
     .Raw()                                → RawResource
     .Private() .NoCache() .Portable()     → HookResource
 StyleResource         // minified, hosted
-    .Name(n)                              → StyleResource
+    .Name(n) .Key(k)                      → StyleResource
     .Raw()                                → RawResource
     .Private() .NoCache() .Portable()     → HookResource
 RawResource           // served unbuilt, hosted
-    .Name(n)                              → RawResource
+    .Name(n) .Key(k)                      → RawResource
     .Private() .NoCache() .Portable()     → HookResource
 ResourceDynamic       // handler/hook/proxy: always hook
     .Name(n) .Portable()                  → HookResource

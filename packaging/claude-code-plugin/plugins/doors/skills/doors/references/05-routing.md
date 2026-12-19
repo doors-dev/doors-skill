@@ -67,7 +67,7 @@ type Location struct {
 
 A Go struct describing URL shape. Decodes URL -> typed value, encodes back for links/redirects.
 
-Path models use one `int` variant field. Use a named `int` type with `iota` constants for readable route switches.
+Path models use an `int` variant field. Use a named `int` type with `iota` constants for readable route switches.
 
 ```go
 type Path struct {
@@ -82,7 +82,7 @@ const (
 )
 ```
 
-The `int` field stores the matched variant index. Encoding picks the variant at that index.
+The `int` field stores the matched variant index, or `-1` when none matched. Encoding picks the variant at that index; `-1` or an index without a variant is `ErrPathEncode`.
 
 The tag key is the path prefix. The tag value is a `|`-separated list of variants under that prefix.
 
@@ -129,7 +129,7 @@ This matches `/post/42/view` and `/post/42/edit`.
 
 ### Old API To Convert
 
-Old path models may use bool marker fields or `path:"..."` tags, for example:
+Old path models may use bool path fields or `path:"..."` tags, for example:
 
 ```go
 type OldPath struct {
@@ -142,7 +142,40 @@ type OldIntPath struct {
 }
 ```
 
-Treat this as compatibility syntax. In old tags, `path` is used as the tag key instead of a path prefix key such as `/`, `/posts`, or `"/post/:ID"`. When editing routing, docs, examples, or nearby code, convert old bool markers and old `path:"..."` tags to the int variant prefix-tag form unless the user explicitly asks for a compatibility-only edit.
+- Bool path fields are invalid: the model panics in `RouteModel` and is `ErrPathModel` in `NewLocation`. Always convert them: `OldPath{Docs: true}` → `Path{Section: SectionDocs}`, `p.Docs` → `p.Section == SectionDocs`.
+- `path:"..."` on an int field still works and means prefix `/`. Convert it to the prefix-tag form when editing routing or nearby code, unless the user explicitly asks for a compatibility-only edit.
+
+### Several Path Fields
+
+One model can cover areas with different prefixes, one int field each:
+
+```go
+type Path struct {
+    Shop  Shop  `/:" | catalog | catalog/:ID"`
+    Admin Admin `/admin:"orders | orders/:ID"`
+    ID    int
+}
+
+type Shop int
+const (
+    ShopNone Shop = iota - 1
+    ShopHome
+    ShopCatalog
+    ShopItem
+)
+
+type Admin int
+const (
+    AdminNone Admin = iota - 1
+    AdminOrders
+    AdminOrder
+)
+```
+
+- Decoding tries the fields in declaration order; the first match wins, the others are `-1`: `/admin/orders/7` → `{Shop: ShopNone, Admin: AdminOrder, ID: 7}`.
+- Encoding uses the first field that is not `-1`.
+
+> **Pitfall**: set every earlier path field to `-1`, in literals and in `Mutate`. `Path{Admin: AdminOrder, ID: 7}` encodes to `/`, because `Shop` is `0` (`ShopHome`); write `Path{Shop: ShopNone, Admin: AdminOrder, ID: 7}`.
 
 ### Normalization
 
@@ -226,13 +259,15 @@ Routes are tried in order, depth first; the first leaf reached wins. A chosen br
 
 ### Leaves
 
-Leaves render content and always match. A leaf is the fallback of its list: put it last, routes after it are never tried.
+Leaves render content or run a function, and always match. A leaf is the fallback of its list: put it last, routes after it are never tried.
 
 ```go
 func RouteComp[T any](comp gox.Comp) BeamRoute[T]                          // fixed component; nil renders nothing
 func RouteBind[T any](render func(v T) gox.Elem) BeamRoute[T]              // rendered from the value, again on every change
 func RouteSource[T any](render func(s Source[T]) gox.Elem) SourceRoute[T]  // receives the writable source
 func RouteBeam[T any](render func(b Beam[T]) gox.Elem) BeamRoute[T]        // receives a read-only beam
+func RouteCallback[T any](f func(ctx context.Context, s Source[T])) SourceRoute[T]   // renders nothing, calls f when its branch is entered
+func RouteCallbackBeam[T any](f func(ctx context.Context, b Beam[T])) BeamRoute[T]   // read-only version
 ```
 
 Use `T = doors.Location` for top-level `doors.Route(...)` fallbacks.
@@ -240,6 +275,15 @@ Use `T = doors.Location` for top-level `doors.Route(...)` fallbacks.
 - `RouteBind` for small stateless views where rerendering is cheap.
 - `RouteSource`/`RouteBeam` when the content holds state (inputs, own sources) or is expensive to render; it renders once per entry and follows later values through its source/beam with `Bind`, `Effect`, or derived values inside.
 - `RouteComp[T](nil)` renders nothing for the matched values and stops fall-through to later routes.
+- `RouteCallback` for a one-time action such as a redirect. It runs once per entry, not on later values. Don't subscribe with its `ctx`: the subscription outlives the branch; subscribe in `RouteSource`/`RouteBeam` content instead.
+
+```gox
+doors.RouteMatch(func(p Path) bool { return p.Section == SectionLegacyDocs },
+    doors.RouteCallback(func(ctx context.Context, path doors.Source[Path]) {
+        path.Update(doors.HistoryReplaceContext(ctx), Path{Section: SectionDocs})
+    }),
+),
+```
 
 `RouteComp` renders the same component value each time its branch is entered — its state persists across switches. To start fresh on each entry, wrap it in an element, `doors.RouteComp[T](<>~(MyComp{})</>)`, or use a value-receiver component that initializes in `Main`. This is a common source of bugs.
 
@@ -320,7 +364,7 @@ source.Route(routes ...SourceRoute[T]) gox.Elem   // writable tree
 beam.RouteBeam(routes ...BeamRoute[T]) gox.Elem   // read-only tree
 ```
 
-`BeamRoute[T]` routes are accepted wherever `SourceRoute[T]` is. `RouteSource` and the writable groups (`RouteMatch`, `RouteValue`, `RouteDerive`, `RouteModel`) fit only under `Route` and other writable groups; a read-only group inside a `Route` tree makes its own subtree read-only. Don't confuse the method `x.RouteBeam(routes...)`, which starts a read-only tree, with the leaf `doors.RouteBeam(render)`, which fits in any tree.
+`BeamRoute[T]` routes are accepted wherever `SourceRoute[T]` is. `RouteSource`, `RouteCallback`, and the writable groups (`RouteMatch`, `RouteValue`, `RouteDerive`, `RouteModel`) fit only under `Route` and other writable groups; a read-only group inside a `Route` tree makes its own subtree read-only. Don't confuse the method `x.RouteBeam(routes...)`, which starts a read-only tree, with the leaf `doors.RouteBeam(render)`, which fits in any tree.
 
 ## Direct Location Access
 
@@ -334,6 +378,21 @@ func Router(ctx context.Context) Source[Location]  // current URL as writable so
 ```go
 loc := doors.Router(ctx).Get().Clone()
 ```
+
+### Path model outside routes
+
+Outside `RouteModel` (header, layout, sidebar), derive the model from the router:
+
+```go
+func DeriveModel[M any](source Source[Location]) Source[M]   // writable; updating it changes the URL
+func DeriveBeamModel[M any](beam Beam[Location]) Beam[M]     // read-only
+```
+
+```go
+path := doors.DeriveBeamModel[Path](doors.Router(ctx))
+```
+
+When the URL doesn't decode into `M`, the path field is `-1`. An update from that state must set the path field, otherwise it logs an error and the URL stays.
 
 ### Mutating location in the page factory
 
@@ -359,7 +418,7 @@ type LocationEncoder interface {
 }
 ```
 
-Error sentinels, matched with `errors.Is`: `ErrPathModel` = invalid path model definition (bad tags, wrong field types, unexported fields); `ErrPathEncode` = model failed to encode into a location (no variant selected, empty required capture). Returned by `NewLocation` and wrapped by location actions / `ALink` model encoding.
+Error sentinels, matched with `errors.Is`: `ErrPathModel` = invalid path model definition (bad tags, wrong field types, unexported fields); `ErrPathEncode` = model failed to encode into a location (no variant selected, empty required capture). Returned by `NewLocation` and wrapped by location actions / `ALink` model encoding. `RouteModel`, `RouteBeamModel`, `DeriveModel`, and `DeriveBeamModel` panic on an invalid model.
 
 ## Multiple Models
 

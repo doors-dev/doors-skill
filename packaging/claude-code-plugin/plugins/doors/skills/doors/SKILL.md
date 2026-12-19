@@ -3,7 +3,7 @@ name: doors
 description: Always use this skill whenever creating, editing, reviewing, debugging, or extending any Doors project, even for small changes. Do not attempt Doors-specific APIs from memory. Always read the bundled Doors-specific GoX reference first. Covers Doors app structure, routing, reactive state, events/hooks, doors, components, navigation, resources, JavaScript, styles, auth, sessions, background data, configuration, GoX, and framework-specific conventions.
 license: Apache-2.0
 metadata:
-  version: "0.7.1"
+  version: "0.8.0"
   language: go
 ---
 
@@ -133,11 +133,11 @@ Sessions are lazy: the cookie is set immediately, but session state is allocated
 
 ### Routing
 
-Prefer typed path models for normal app routing. A path model decodes the URL into a Go value and encodes the same value back into a URL for links, redirects, and programmatic navigation. Path models use one int variant field with prefix tags such as ``Section Section `/:" | docs | guide"` `` or ``Section Section `"/post/:ID":"view | edit"` ``. Use `/` for small models and single pages; use a prefix key with as many shared segments and params as the area needs to define a small area-local model with relative variants.
+Prefer typed path models for normal app routing. A path model decodes the URL into a Go value and encodes the same value back into a URL for links, redirects, and programmatic navigation. Path models use an int variant field with prefix tags such as ``Section Section `/:" | docs | guide"` `` or ``Section Section `"/post/:ID":"view | edit"` ``. Use `/` for small models and single pages; use a prefix key with as many shared segments and params as the area needs to define a small area-local model with relative variants.
 
-Old bool marker fields and old ``path:"..."`` tags are compatibility syntax. In old tags, `path` is used as the tag key instead of a path prefix key such as `/`, `/posts`, or `"/post/:ID"`. If you encounter them while changing routing, convert to the int variant prefix-tag form unless the user explicitly asks for a compatibility-only edit.
+Path fields must be `int` types: a model with a bool path field is invalid and panics in `RouteModel`, so convert it to an int variant field. An old ``path:"..."`` tag on an int field still works and means prefix `/`; convert it to the prefix-tag form when changing routing, unless the user explicitly asks for a compatibility-only edit.
 
-When changing routing, inspect the existing model first, add variants to the existing model when appropriate, put fallbacks last, and do not treat a route match as authorization. Build routes from groups (`RouteModel[M]`, `RouteMatch`, `RouteValue`, `RouteDerive`) that hold leaves (`RouteComp`, `RouteBind`, `RouteSource`, `RouteBeam`); nest levels in one `doors.Route` or `source.Route` call instead of a second `Route` inside branch content, unless a layout must stay mounted. A leaf always matches, so the fallback is a plain leaf placed last. `.Route` keeps the active branch when the active match stays the same (a `RouteBind` leaf rerenders on value change); a branch inside `Bind` rerenders on every subscribed value change. Do not `Bind` the whole path at the page shell to switch on one field; the ladder is path/model branch key, then narrower derived branch keys, then params/query effects or binds only where consumed.
+When changing routing, inspect the existing model first, add variants to the existing model when appropriate, put fallbacks last, and do not treat a route match as authorization. Build routes from groups (`RouteModel[M]`, `RouteMatch`, `RouteValue`, `RouteDerive`) that hold leaves (`RouteComp`, `RouteBind`, `RouteSource`, `RouteBeam`, `RouteCallback`); nest levels in one `doors.Route` or `source.Route` call instead of a second `Route` inside branch content, unless a layout must stay mounted. A leaf always matches, so the fallback is a plain leaf placed last. `.Route` keeps the active branch when the active match stays the same (a `RouteBind` leaf rerenders on value change); a branch inside `Bind` rerenders on every subscribed value change. Do not `Bind` the whole path at the page shell to switch on one field; the ladder is path/model branch key, then narrower derived branch keys, then params/query effects or binds only where consumed.
 
 Don't use raw `<a href="/path">` for in-app links — this causes a full page reload. Always use `doors.ALink`, and set `Batch: true` on navigation links by default: the current view stays intact until the new one is complete, then is replaced at once. See `references/10-navigation.md`.
 
@@ -151,7 +151,7 @@ Treat source values as immutable. If a source holds a slice, map, pointer, or mu
 
 `Update`/`Mutate` return `<-chan error` completion channels: nil means propagated, `context.Canceled` means superseded by a newer update, closed without a value means suppressed. Ignore them; never wait on one during render or in beam subscriptions.
 
-Render callbacks should render from current state rather than perform route changes or other state mutations. For navigation, update the route source from event handlers, app factory/bootstrap code, or another runtime-managed side-effect path.
+Render callbacks should render from current state rather than perform route changes or other state mutations. For navigation, update the route source from event handlers, app factory/bootstrap code, or a `RouteCallback` leaf (redirects).
 
 ### Context
 
@@ -211,7 +211,7 @@ Keep these rules in the top-level skill because they affect nearly every Doors c
 - `references/01-get-started.md` - project setup, starter clone, minimal project, project structure
 - `references/03-context.md` - Doors runtime context, `doors.Ctx` user values, Session/Instance/Detached contexts, completion channel semantics (detached vs not), `HasSession`/`HasInstance`/`IsDocument`, API compatibility tables
 - `references/04-app.md` - `NewApp`, middleware, `UseFS`, `UseDir`, `UseResource`, HEAD requests, cache constants, mounting
-- `references/05-routing.md` - path models, params, query, `Route`, route groups and leaves, nesting, fallbacks, `Location`
+- `references/05-routing.md` - path models, several path fields, params, query, `DeriveModel`, `Route`, route groups and leaves, nesting, fallbacks, `Location`
 - `references/06-state.md` - `Source`, `Beam`, `Bind`, `Effect`, `Sub`, derivation, `TabState`, `BrowserLocale`, consistency, skipping
 - `references/07-door.md` - low-level dynamic containers: `Inner`, `Outer`, `Static` (content ownership), deferred ops (`DeferredInner`/`DeferredOuter`/`DeferredStatic`, placeholder and loader), `Reload`, `Unmount`, `Once`, completion channels, render errors, lifecycle hooks (`OnReady`/`OnSettle`/`OnBatch`/`OnClean`/`HoldSettle`), growing content
 - `references/08-components.md` - reactive components, `Bind` vs `Effect`, struct patterns, constructors, state ownership, lifecycle
@@ -220,7 +220,7 @@ Keep these rules in the top-level skill because they affect nearly every Doors c
 - `references/11-scopes.md` - blocking, serial, debounce, latest, frame, checkpoint, concurrent, sharing, pipelines
 - `references/12-indication.md` - indicators, selectors, combining, `ActionIndicate`
 - `references/13-actions.md` - `Call`, `Into`, `ActionEmit[T]`, `ActionScroll`, `ActionIndicate`, `ActionTime`, location actions, `ErrExecution`/`ErrTerminated`/`ErrPathModel`/`ErrPathEncode` sentinels
-- `references/14-resources.md` - hook vs hosted, `ResourceFS`/`ResourceBytes`/handlers, builder chains (`.Script()`/`.Style()`/`.ContentType()`/`.Cache()`/`.Portable()`), attrs, script `data:` resources, `URL(ctx)` in Go code, app-wide URL via `NewStore`, custom endpoints, external resources
+- `references/14-resources.md` - hook vs hosted, `ResourceFS`/`ResourceBytes`/handlers, builder chains (`.Script()`/`.Style()`/`.ContentType()`/`.Cache()`/`.Key()`/`.Portable()`), attrs, script `data:` resources, `URL(ctx)` in Go code, app-wide URL via `NewStore`, custom endpoints, external resources
 - `references/15-javascript.md` - managed scripts, `AHook`, `$hook`, `$data`, `$on`, emit timing, modules, esbuild
 - `references/16-styles.md` - class helper, stylesheet resources, raw/private styles, framework CSS (`d0-r` via constructed stylesheet, no `doors.css`)
 - `references/17-element-handles.md` - element handles: `Setter` (attributes), `Emitter` (synthetic events), value semantics, removed `AShared`

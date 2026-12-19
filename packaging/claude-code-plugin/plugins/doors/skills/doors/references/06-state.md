@@ -200,19 +200,21 @@ type Locale struct {
 }
 ```
 
-The viewer's language and time zone, for formatting dates, times and numbers. Per session, shared by all its pages. A common pattern is to read it with `Effect` where it is needed: it rarely changes, and when it does, the closest dynamic parent rerenders.
+For translating content into the viewer's language and showing times in their time zone. Per session, shared by all its pages. A common pattern is to read it with `Effect` where it is needed: it rarely changes, and when it does, the closest dynamic parent rerenders.
 
 ```gox
-elem (m Message) Time() {
-    ~>(new(doors.Door)) <time>
+elem (o Order) Arrival() {
+    ~>(new(doors.Door)) <p>
         ~~
         locale, _ := doors.BrowserLocale(ctx).Effect(ctx)
+        p := message.NewPrinter(locale.Language)
         ~~
-        ~(m.Sent.In(locale.TimeZone).Format(time.Kitchen))
-    </time>
+        ~(p.Sprintf("Arrives at %s", o.Arrives.In(locale.TimeZone).Format("15:04")))
+    </p>
 }
 ```
 
+- `message` is `golang.org/x/text/message`; any library that takes a `language.Tag` works.
 - The first page of a session initially renders with the language from the request's `Accept-Language` header and `time.Local`. The browser reports its own language and time zone when the page loads, and content that reads it updates. Later pages of the session initially render with the reported values.
 - `Synced` is false until the browser's first report. If content requires the browser's exact time zone, you can render a placeholder while `Synced` is false, but clients that do not run scripts, such as search crawlers, never report and see only the placeholder.
 - A reported time zone the server does not know keeps the current `TimeZone` (`time.Local` at first).
@@ -287,7 +289,7 @@ Fragment swaps only when the chosen branch changes. Value changes that keep the 
 
 A `Source` is also a `Beam`, so `source.RouteBeam(routes...)` is available when the branches only need read-only access. `doors.Route(routes...)` routes the page URL (see [routing.md](./05-routing.md)). Each call renders one container, however deep the routes nest.
 
-**Leaves** render content and always match — one goes last as the fallback of its list; routes after it are never tried:
+**Leaves** render content or run a function, and always match — one goes last as the fallback of its list; routes after it are never tried:
 
 | Leaf | Receives |
 |------|----------|
@@ -295,6 +297,7 @@ A `Source` is also a `Beam`, so `source.RouteBeam(routes...)` is available when 
 | `RouteBind(func(T) gox.Elem)` | raw value, rerendered whenever it changes |
 | `RouteSource(func(Source[T]) gox.Elem)` | live writable source |
 | `RouteBeam(func(Beam[T]) gox.Elem)` | live read-only beam |
+| `RouteCallback(func(ctx, Source[T]))` | renders nothing; called once when its branch is entered, e.g. to redirect |
 
 **Groups** hold more routes and match when their condition holds and a child matches:
 
@@ -305,7 +308,7 @@ A `Source` is also a `Beam`, so `source.RouteBeam(routes...)` is available when 
 | `RouteDerive(derive, routes...)` | none of its own; children route on the derived source `derive` builds (usually `DeriveSource`), so it sits inside a `RouteMatch` or last |
 | `RouteModel[M](routes...)` | the `Location` decodes into `M`; children route on `Source[M]` |
 
-Read-only twins for `RouteBeam` trees: `RouteBeamMatch`, `RouteBeamValue`, `RouteBeamDerive` (`func(Beam[T1]) Beam[T2]`, usually `DeriveBeam`), `RouteBeamModel`. `Route` accepts both kinds; `RouteSource` and the writable groups fit only under `Route` and other writable groups.
+Read-only twins for `RouteBeam` trees: `RouteCallbackBeam`, `RouteBeamMatch`, `RouteBeamValue`, `RouteBeamDerive` (`func(Beam[T1]) Beam[T2]`, usually `DeriveBeam`), `RouteBeamModel`. `Route` accepts both kinds; `RouteSource`, `RouteCallback`, and the writable groups fit only under `Route` and other writable groups.
 
 ### Sub — manual subscription
 

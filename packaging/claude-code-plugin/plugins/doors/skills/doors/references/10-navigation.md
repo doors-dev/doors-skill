@@ -64,6 +64,8 @@ path.Mutate(ctx, func(p Path) Path {
 })
 ```
 
+Outside `RouteModel`, get such a source with `doors.DeriveModel[Path](doors.Router(ctx))`, see [routing.md](./05-routing.md#path-model-outside-routes).
+
 Or update the raw location directly:
 
 ```go
